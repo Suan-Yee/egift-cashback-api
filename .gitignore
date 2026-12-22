@@ -1,0 +1,20 @@
+# .NET build and test output
+[Bb]in/
+[Oo]bj/
+[Tt]est[Rr]esults/
+*.trx
+
+# Local IDE settings
+.vs/
+.idea/
+*.suo
+*.user
+
+# Local credentials and database exports
+/.egift-docker/
+.env
+.env.*
+!.env.example
+*.sql.gz
+*-backup.sql
+*-before-docker-*.sql

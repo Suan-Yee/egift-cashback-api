@@ -1,0 +1,17 @@
+@baseUrl = https://localhost:8080
+@accessToken = REPLACE_WITH_ACCESS_TOKEN
+
+GET {{baseUrl}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{baseUrl}}/api/egifts
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+###
+
+GET {{baseUrl}}/api/payment-methods
+Authorization: Bearer {{accessToken}}
+Accept: application/json
