@@ -17,7 +17,7 @@ public sealed class JwtTokenService(IConfiguration configuration)
         Claim[] claims =
         [
             new(JwtRegisteredClaimNames.Sub, user.PublicId),
-            new(ClaimTypes.Role, user.Role),
+            new(ClaimTypes.Role, EnumText.Format(user.Role)),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
 
         ];

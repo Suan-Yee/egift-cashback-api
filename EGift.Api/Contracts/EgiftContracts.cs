@@ -1,11 +1,12 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace EGift.Api.Contracts;
 
-public sealed class EgiftRequest
+public abstract class EgiftFields
 {
     [Required, StringLength(150)] public string Title { get; set; } = string.Empty;
-    public string? Description { get; set; }
+    [StringLength(16000)] public string? Description { get; set; }
     public decimal Amount { get; set; }
     public decimal SellingPrice { get; set; }
     public decimal OtherDiscountPercent { get; set; }
@@ -15,6 +16,30 @@ public sealed class EgiftRequest
     public int GiftMaxBuyLimit { get; set; }
     public int GiftPerRecipientLimit { get; set; }
     public string Status { get; set; } = "ACTIVE";
+}
+
+public sealed class CreateEgiftRequest : EgiftFields;
+
+public sealed class UpdateEgiftRequest : EgiftFields
+{
     public int Version { get; set; }
 }
-public sealed record EgiftResponse(long Id, string PublicId, string Title, string? Description, decimal Amount, decimal SellingPrice, decimal OtherDiscountPercent, int Quantity, int Sold, DateOnly ExpiryDate, int SelfMaxBuyLimit, int GiftMaxBuyLimit, int GiftPerRecipientLimit, string Status, int Version, long CreatedBy, DateTime CreatedAt, DateTime UpdatedAt);
+
+[JsonDerivedType(typeof(AdminEgiftResponse))]
+public record EgiftResponse(
+    string PublicId, string CardNo, string Title, string? Description,
+    decimal Amount, decimal SellingPrice, decimal OtherDiscountPercent,
+    int AvailableQuantity, DateOnly ExpiryDate);
+
+public sealed record AdminEgiftResponse(
+    string PublicId, string CardNo, string Title, string? Description,
+    decimal Amount, decimal SellingPrice, decimal OtherDiscountPercent,
+    int AvailableQuantity, DateOnly ExpiryDate,
+    int Quantity, int Sold, int SelfMaxBuyLimit, int GiftMaxBuyLimit,
+    int GiftPerRecipientLimit, string Status, int Version, DateTime CreatedAt, DateTime UpdatedAt)
+    : EgiftResponse(PublicId, CardNo, Title, Description, Amount, SellingPrice,
+        OtherDiscountPercent, AvailableQuantity, ExpiryDate)
+{
+    public EgiftResponse ToCatalog() => new(PublicId, CardNo, Title, Description,
+        Amount, SellingPrice, OtherDiscountPercent, AvailableQuantity, ExpiryDate);
+}

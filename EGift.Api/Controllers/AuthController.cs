@@ -1,33 +1,61 @@
 using EGift.Api.Contracts;
 using EGift.Api.Services;
+using EGift.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 
 namespace EGift.Api.Controllers;
 
-[ApiController]
 [Route("api/auth")]
-public sealed class AuthController(AuthService service) : ControllerBase
+public sealed class AuthController(IAuthService service) : ApiControllerBase
 {
+    private const string RefreshCookie = "__Secure-egift-refresh";
+
     [HttpPost("register")]
-    public async Task<IActionResult> Register(RegisterRequest request)
-    {
-        var result = await service.Register(request);
-        return result.Succeeded ? StatusCode(201, result.Value) : result.Failure.ToActionResult(this);
-    }
+    [ProducesResponseType<ApiResponse<RegisterResponse>>(StatusCodes.Status201Created)]
+    [ApiErrors(StatusCodes.Status400BadRequest, StatusCodes.Status409Conflict, StatusCodes.Status415UnsupportedMediaType)]
+    public async Task<ActionResult<ApiResponse<RegisterResponse>>> Register(RegisterRequest request) =>
+        Respond(await service.Register(request), "Account registered.", StatusCodes.Status201Created);
 
     [HttpPost("login")]
-    public async Task<IActionResult> Login(LoginRequest request) =>
-        TokenResult(await service.Login(request));
+    [ProducesResponseType<ApiResponse<TokenResponse>>(StatusCodes.Status200OK)]
+    [ApiErrors(StatusCodes.Status400BadRequest, StatusCodes.Status401Unauthorized, StatusCodes.Status415UnsupportedMediaType)]
+    public async Task<ActionResult<ApiResponse<TokenResponse>>> Login(LoginRequest request) =>
+        TokenResult(await service.Login(request), "Signed in.");
 
     [HttpPost("refresh")]
-    public async Task<IActionResult> Refresh(RefreshRequest request) =>
-        TokenResult(await service.Refresh(request));
-
-    private IActionResult TokenResult(ServiceResult<TokenResponse> result)
+    [ProducesResponseType<ApiResponse<TokenResponse>>(StatusCodes.Status200OK)]
+    [ApiErrors(StatusCodes.Status400BadRequest, StatusCodes.Status401Unauthorized, StatusCodes.Status415UnsupportedMediaType)]
+    public async Task<ActionResult<ApiResponse<TokenResponse>>> Refresh()
     {
-        if (!result.Succeeded) return result.Failure.ToActionResult(this);
+        Response.Headers.CacheControl = "no-store";
+        if (!Request.Cookies.TryGetValue(RefreshCookie, out var token) || string.IsNullOrWhiteSpace(token))
+            return Failure(new ServiceFailure(ServiceError.Unauthenticated, "The refresh session is missing. Sign in again."));
+
+        var result = await service.Refresh(token);
+        if (!result.Succeeded)
+            Response.Cookies.Delete(RefreshCookie, CookieOptions());
+
+        return TokenResult(result, "Token refreshed.");
+    }
+
+    private ActionResult<ApiResponse<TokenResponse>> TokenResult(ServiceResult<AuthTokens> result, string message)
+    {
+        if (!result.Succeeded) return Failure(result.Failure);
 
         Response.Headers.CacheControl = "no-store";
-        return Ok(result.Value);
+        var tokens = result.Value;
+        var options = CookieOptions();
+        options.Expires = new DateTimeOffset(DateTime.SpecifyKind(tokens.RefreshExpiresAt, DateTimeKind.Utc));
+        Response.Cookies.Append(RefreshCookie, tokens.RefreshToken, options);
+        return Success(new TokenResponse(tokens.AccessToken, tokens.ExpiresIn), message);
     }
+
+    private static CookieOptions CookieOptions() => new()
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = SameSiteMode.Strict,
+        Path = "/api/auth",
+        IsEssential = true
+    };
 }

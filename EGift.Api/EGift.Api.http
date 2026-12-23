@@ -1,17 +1,24 @@
 @baseUrl = https://localhost:8080
+# Use data.accessToken from the login response.
 @accessToken = REPLACE_WITH_ACCESS_TOKEN
+
+### Refresh using the cookie stored by the HTTP client
+POST {{baseUrl}}/api/auth/refresh
+Accept: application/json
 
 GET {{baseUrl}}/openapi/v1.json
 Accept: application/json
 
 ###
 
+# The eGift list is in data.
 GET {{baseUrl}}/api/egifts
 Authorization: Bearer {{accessToken}}
 Accept: application/json
 
 ###
 
+# The payment methods are in data.
 GET {{baseUrl}}/api/payment-methods
 Authorization: Bearer {{accessToken}}
 Accept: application/json

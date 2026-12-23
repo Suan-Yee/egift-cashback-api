@@ -1,3 +1,5 @@
+using EGift.Api.Models.Enums;
+
 namespace EGift.Api.Models;
 
 public sealed class Ticket
@@ -13,7 +15,8 @@ public sealed class Ticket
     public byte[] PromoEnc { get; set; } = Array.Empty<byte>();
     public decimal FaceValue { get; set; }
     public DateOnly ExpiryDate { get; set; }
-    public string Status { get; set; } = "ACTIVE";
+    public TicketStatus Status { get; set; } = TicketStatus.Active;
     public DateTime? UsedAt { get; set; }
+    public long? RedeemedBy { get; set; }
     public DateTime CreatedAt { get; set; }
 }

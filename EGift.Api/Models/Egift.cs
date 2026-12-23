@@ -1,9 +1,12 @@
+using EGift.Api.Models.Enums;
+
 namespace EGift.Api.Models;
 
 public sealed class Egift
 {
     public long Id { get; set; }
     public string PublicId { get; set; } = Guid.NewGuid().ToString();
+    public string CardNo { get; internal set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string? Description { get; set; }
     public decimal Amount { get; set; }
@@ -15,7 +18,7 @@ public sealed class Egift
     public int SelfMaxBuyLimit { get; set; }
     public int GiftMaxBuyLimit { get; set; }
     public int GiftPerRecipientLimit { get; set; }
-    public string Status { get; set; } = "ACTIVE";
+    public EgiftStatus Status { get; set; } = EgiftStatus.Active;
     public int Version { get; set; } = 1;
     public long CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
