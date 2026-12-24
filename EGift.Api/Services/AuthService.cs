@@ -14,7 +14,7 @@ namespace EGift.Api.Services;
 
 public sealed class AuthService(AppDbContext db, JwtTokenService jwt) : IAuthService
 {
-    private static readonly PasswordHasher<User> Hasher = new();
+    internal static readonly PasswordHasher<User> Hasher = new();
     private static readonly User DummyUser = new();
     private static readonly string DummyHash = Hasher.HashPassword(DummyUser, "not-a-real-password");
 

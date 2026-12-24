@@ -30,6 +30,7 @@ var mysql = new MySqlConnectionStringBuilder(connectionString) { OldGuids = true
 builder.Services.AddDbContext<AppDbContext>(options => options.UseMySQL(mysql.ConnectionString));
 builder.Services.AddScoped<JwtTokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<AccountSeeder>();
 builder.Services.AddScoped<IEgiftService, EgiftService>();
 builder.Services.AddScoped<IPaymentMethodService, PaymentMethodService>();
 builder.Services.AddScoped<IQuoteService, QuoteService>();
@@ -60,6 +61,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 
 var app = builder.Build();
+
+await using (var scope = app.Services.CreateAsyncScope())
+    await scope.ServiceProvider.GetRequiredService<AccountSeeder>().SeedAsync();
 
 app.UseExceptionHandler();
 
