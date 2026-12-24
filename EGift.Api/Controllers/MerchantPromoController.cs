@@ -3,10 +3,12 @@ using EGift.Api.Contracts;
 using EGift.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace EGift.Api.Controllers;
 
 [Authorize(Roles = "MERCHANT")]
+[EnableRateLimiting("merchant-promo")]
 [Route("api/merchant/promo-codes")]
 public sealed class MerchantPromoController(IMerchantPromoService service) : ApiControllerBase
 {

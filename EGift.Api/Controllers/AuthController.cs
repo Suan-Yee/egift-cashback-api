@@ -2,6 +2,7 @@ using EGift.Api.Contracts;
 using EGift.Api.Services;
 using EGift.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace EGift.Api.Controllers;
 
@@ -17,6 +18,8 @@ public sealed class AuthController(IAuthService service) : ApiControllerBase
         Respond(await service.Register(request), "Account registered.", StatusCodes.Status201Created);
 
     [HttpPost("login")]
+    [EnableRateLimiting("login")]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ApiResponse<TokenResponse>>(StatusCodes.Status200OK)]
     [ApiErrors(StatusCodes.Status400BadRequest, StatusCodes.Status401Unauthorized, StatusCodes.Status415UnsupportedMediaType)]
     public async Task<ActionResult<ApiResponse<TokenResponse>>> Login(LoginRequest request) =>
@@ -36,6 +39,17 @@ public sealed class AuthController(IAuthService service) : ApiControllerBase
             Response.Cookies.Delete(RefreshCookie, CookieOptions());
 
         return TokenResult(result, "Token refreshed.");
+    }
+
+    [HttpPost("logout")]
+    [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<ApiResponse<object>>> Logout()
+    {
+        Response.Headers.CacheControl = "no-store";
+        Request.Cookies.TryGetValue(RefreshCookie, out var token);
+        await service.Logout(token);
+        Response.Cookies.Delete(RefreshCookie, CookieOptions());
+        return Success<object>(new { }, "Signed out.");
     }
 
     private ActionResult<ApiResponse<TokenResponse>> TokenResult(ServiceResult<AuthTokens> result, string message)

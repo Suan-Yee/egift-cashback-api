@@ -82,4 +82,17 @@ public sealed class AuthService(AppDbContext db, JwtTokenService jwt) : IAuthSer
         return ServiceResult<AuthTokens>.Success(new AuthTokens(jwt.CreateAccessToken(user), WebEncoders.Base64UrlEncode(nextRaw), 900, next.ExpiresAt));
     }
 
+    public async Task Logout(string? refreshToken)
+    {
+        if (string.IsNullOrWhiteSpace(refreshToken)) return;
+        byte[] raw;
+        try { raw = WebEncoders.Base64UrlDecode(refreshToken); }
+        catch (FormatException) { return; }
+        if (raw.Length != 32) return;
+        var hash = SHA256.HashData(raw);
+        var now = DateTime.UtcNow;
+        await db.RefreshTokens.Where(t => t.TokenHash == hash && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now));
+    }
+
 }

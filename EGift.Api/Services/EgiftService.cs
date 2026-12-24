@@ -18,12 +18,12 @@ public sealed class EgiftService(AppDbContext db) : IEgiftService
         e.Amount, e.SellingPrice, e.OtherDiscountPercent, e.Quantity - e.Sold, e.ExpiryDate,
         e.Quantity, e.Sold, e.SelfMaxBuyLimit, e.GiftMaxBuyLimit, e.GiftPerRecipientLimit,
         EnumText.Format(e.Status), e.Version, e.CreatedAt, e.UpdatedAt);
-    public async Task<List<AdminEgiftResponse>> List(bool includeInactive, CancellationToken ct)
+    public async Task<List<AdminEgiftResponse>> List(bool includeInactive, int skip, int take, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var query = db.Set<Egift>().AsNoTracking().AsQueryable();
         if (!includeInactive) query = query.Where(x => x.Status == EgiftStatus.Active && x.ExpiryDate >= today);
-        return (await query.OrderBy(x => x.Id).ToListAsync(ct)).Select(ToResponse).ToList();
+        return (await query.OrderBy(x => x.Id).Skip(skip).Take(take).ToListAsync(ct)).Select(ToResponse).ToList();
     }
 
     public async Task<AdminEgiftResponse?> Get(string publicId, bool includeInactive, CancellationToken ct)
