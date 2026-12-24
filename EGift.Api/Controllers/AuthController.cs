@@ -9,7 +9,7 @@ namespace EGift.Api.Controllers;
 [Route("api/auth")]
 public sealed class AuthController(IAuthService service) : ApiControllerBase
 {
-    private const string RefreshCookie = "__Secure-egift-refresh";
+    internal const string RefreshCookie = "__Secure-egift-refresh";
 
     [HttpPost("register")]
     [ProducesResponseType<ApiResponse<RegisterResponse>>(StatusCodes.Status201Created)]
@@ -19,15 +19,14 @@ public sealed class AuthController(IAuthService service) : ApiControllerBase
 
     [HttpPost("login")]
     [EnableRateLimiting("login")]
-    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<ApiResponse<TokenResponse>>(StatusCodes.Status200OK)]
-    [ApiErrors(StatusCodes.Status400BadRequest, StatusCodes.Status401Unauthorized, StatusCodes.Status415UnsupportedMediaType)]
+    [ApiErrors(StatusCodes.Status400BadRequest, StatusCodes.Status401Unauthorized, StatusCodes.Status415UnsupportedMediaType, StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<ApiResponse<TokenResponse>>> Login(LoginRequest request) =>
         TokenResult(await service.Login(request), "Signed in.");
 
     [HttpPost("refresh")]
     [ProducesResponseType<ApiResponse<TokenResponse>>(StatusCodes.Status200OK)]
-    [ApiErrors(StatusCodes.Status400BadRequest, StatusCodes.Status401Unauthorized, StatusCodes.Status415UnsupportedMediaType)]
+    [ApiErrors(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<ApiResponse<TokenResponse>>> Refresh()
     {
         Response.Headers.CacheControl = "no-store";
@@ -43,6 +42,7 @@ public sealed class AuthController(IAuthService service) : ApiControllerBase
 
     [HttpPost("logout")]
     [ProducesResponseType<ApiResponse<object>>(StatusCodes.Status200OK)]
+    [ApiErrors]
     public async Task<ActionResult<ApiResponse<object>>> Logout()
     {
         Response.Headers.CacheControl = "no-store";

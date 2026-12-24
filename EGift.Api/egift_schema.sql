@@ -79,25 +79,18 @@ CREATE TABLE orders (
 
 CREATE TABLE ticket_batches (
   id              BIGINT AUTO_INCREMENT PRIMARY KEY,
-  public_id       CHAR(36) CHARACTER SET ascii COLLATE ascii_bin        NOT NULL,
+  public_id       CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   egift_id        BIGINT NOT NULL,
-  recipients_json JSON            NOT NULL,
-  face_value      DECIMAL(19,2) NOT NULL,                      -- snapshot at reservation
-  expiry_date     DATE NOT NULL,
   request_hash    BINARY(32) NOT NULL,
-  total           INT    NOT NULL,
-  status          VARCHAR(10)     NOT NULL,                   -- QUEUED | COMPLETED | FAILED
-  attempts        INT    NOT NULL DEFAULT 0,
-  idempotency_key VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin     NOT NULL,
+  total           INT NOT NULL,
+  idempotency_key VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   created_by      BIGINT NOT NULL,
-  created_at      DATETIME(6)     NOT NULL,
-  completed_at    DATETIME(6)     NULL,
+  created_at      DATETIME(6) NOT NULL,
   CONSTRAINT uq_batches_public_id UNIQUE (public_id),
   CONSTRAINT uq_batches_idem UNIQUE (created_by, idempotency_key),
-  CONSTRAINT fk_tb_egift FOREIGN KEY (egift_id)   REFERENCES egifts(id),
-  CONSTRAINT fk_tb_user  FOREIGN KEY (created_by) REFERENCES users(id),
-  CONSTRAINT ck_tb_total CHECK (total BETWEEN 1 AND 1000),
-  CONSTRAINT ck_tb_recipients CHECK (JSON_VALID(recipients_json) = 1)
+  CONSTRAINT fk_tb_egift FOREIGN KEY (egift_id) REFERENCES egifts(id),
+  CONSTRAINT fk_tb_user FOREIGN KEY (created_by) REFERENCES users(id),
+  CONSTRAINT ck_tb_total CHECK (total BETWEEN 1 AND 1000)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE tickets (
@@ -140,7 +133,6 @@ CREATE TABLE refresh_tokens (
 
 CREATE INDEX ix_egifts_status_expiry ON egifts (status, expiry_date);
 CREATE INDEX ix_orders_user_created ON orders (user_id, created_at);
-CREATE INDEX ix_batches_status ON ticket_batches (status, id);
 CREATE INDEX ix_tickets_owner ON tickets (owner_phone, status);
 CREATE INDEX ix_tickets_order ON tickets (order_id);
 CREATE INDEX ix_rt_replaced_by ON refresh_tokens (replaced_by_id);

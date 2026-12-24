@@ -5,18 +5,17 @@ using EGift.Api.Security;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
-using MySql.Data.MySqlClient;
 using System.Security.Cryptography;
 using System.Data;
 using EGift.Api.Services.Interfaces;
 
 namespace EGift.Api.Services;
 
-public sealed class AuthService(AppDbContext db, JwtTokenService jwt) : IAuthService
+public sealed class AuthService(AppDbContext db, JwtTokenService jwt, IPasswordHasher<User> hasher) : IAuthService
 {
-    internal static readonly PasswordHasher<User> Hasher = new();
+    private static readonly TimeSpan RefreshSessionLifetime = TimeSpan.FromDays(7);
     private static readonly User DummyUser = new();
-    private static readonly string DummyHash = Hasher.HashPassword(DummyUser, "not-a-real-password");
+    private static readonly string DummyHash = new PasswordHasher<User>().HashPassword(DummyUser, "not-a-real-password");
 
     public async Task<ServiceResult<RegisterResponse>> Register(RegisterRequest request)
     {
@@ -24,25 +23,32 @@ public sealed class AuthService(AppDbContext db, JwtTokenService jwt) : IAuthSer
         var phone = request.Phone.Trim();
         if (await db.Set<User>().AnyAsync(u => u.Phone == phone)) return ServiceResult<RegisterResponse>.Fail(ServiceError.Conflict, "An account with this phone number already exists.");
         var user = new User { Name = request.Name.Trim(), Phone = phone };
-        user.PasswordHash = Hasher.HashPassword(user, request.Password);
+        user.PasswordHash = hasher.HashPassword(user, request.Password);
         db.Set<User>().Add(user);
         try { await db.SaveChangesAsync(); }
-        catch (DbUpdateException ex) when (ex.InnerException is MySqlException { Number: 1062 }) { return ServiceResult<RegisterResponse>.Fail(ServiceError.Conflict, "An account with this phone number already exists."); }
+        catch (DbUpdateException ex) when (ex.IsDuplicatePhone())
+        {
+            return ServiceResult<RegisterResponse>.Fail(ServiceError.Conflict, "An account with this phone number already exists.");
+        }
         return ServiceResult<RegisterResponse>.Success(new RegisterResponse(user.PublicId));
     }
 
     public async Task<ServiceResult<AuthTokens>> Login(LoginRequest request)
     {
         var user = await db.Set<User>().SingleOrDefaultAsync(u => u.Phone == request.Phone.Trim());
-        var check = Hasher.VerifyHashedPassword(user ?? DummyUser, user?.PasswordHash ?? DummyHash, request.Password);
+        var check = hasher.VerifyHashedPassword(user ?? DummyUser, user?.PasswordHash ?? DummyHash, request.Password);
         if (user is null || check == PasswordVerificationResult.Failed) return ServiceResult<AuthTokens>.Fail(ServiceError.Unauthenticated, "Invalid phone number or password.");
-        if (check == PasswordVerificationResult.SuccessRehashNeeded) { user.PasswordHash = Hasher.HashPassword(user, request.Password); user.UpdatedAt = DateTime.UtcNow; }
+        if (check == PasswordVerificationResult.SuccessRehashNeeded)
+        {
+            user.PasswordHash = hasher.HashPassword(user, request.Password);
+            user.UpdatedAt = DateTime.UtcNow;
+        }
         var now = DateTime.UtcNow;
         var raw = RandomNumberGenerator.GetBytes(32);
-        var token = new RefreshToken { UserId = user.Id, TokenHash = SHA256.HashData(raw), CreatedAt = now, ExpiresAt = now.AddDays(7) };
+        var token = new RefreshToken { UserId = user.Id, TokenHash = SHA256.HashData(raw), CreatedAt = now, ExpiresAt = now.Add(RefreshSessionLifetime) };
         db.Set<RefreshToken>().Add(token);
         await db.SaveChangesAsync();
-        return ServiceResult<AuthTokens>.Success(new AuthTokens(jwt.CreateAccessToken(user), WebEncoders.Base64UrlEncode(raw), 900, token.ExpiresAt));
+        return ServiceResult<AuthTokens>.Success(new AuthTokens(jwt.CreateAccessToken(user), WebEncoders.Base64UrlEncode(raw), JwtTokenService.AccessTokenLifetimeSeconds, token.ExpiresAt));
     }
 
     public async Task<ServiceResult<AuthTokens>> Refresh(string refreshToken)
@@ -79,7 +85,7 @@ public sealed class AuthService(AppDbContext db, JwtTokenService jwt) : IAuthSer
         await db.Set<RefreshToken>().Where(t => t.Id == old.Id)
         .ExecuteUpdateAsync(s => s.SetProperty(t => t.ReplacedById, next.Id));
         await tx.CommitAsync();
-        return ServiceResult<AuthTokens>.Success(new AuthTokens(jwt.CreateAccessToken(user), WebEncoders.Base64UrlEncode(nextRaw), 900, next.ExpiresAt));
+        return ServiceResult<AuthTokens>.Success(new AuthTokens(jwt.CreateAccessToken(user), WebEncoders.Base64UrlEncode(nextRaw), JwtTokenService.AccessTokenLifetimeSeconds, next.ExpiresAt));
     }
 
     public async Task Logout(string? refreshToken)

@@ -1,0 +1,1263 @@
+{
+  "info": {
+    "name": "EGift Cashback API",
+    "description": "Ordered assessment workflow for the local HTTPS API. Import the companion environment, set the three local passwords and enable payment simulation. Run the collection in order or send requests individually in the same order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Accounts and sessions",
+      "item": [
+        {
+          "name": "Read OpenAPI",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Development OpenAPI document\", () => pm.expect(pm.response.json().paths).to.have.property(\"/api/orders/{publicId}/pay\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/openapi/v1.json",
+            "description": "Checks the API is running in Development before the assessment workflow starts."
+          },
+          "response": []
+        },
+        {
+          "name": "Register customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Customer created or already registered\", () => pm.expect(pm.response.code).to.be.oneOf([201, 409]));",
+                  "if (pm.response.code === 201) {",
+                  "    pm.test(\"Customer ID returned\", () => pm.expect(pm.response.json().data.publicId).to.be.a(\"string\").and.not.be.empty);",
+                  "} else if (pm.response.code === 409) {",
+                  "    pm.test(\"Existing customer conflict\", () => pm.expect(pm.response.json().code).to.eql(\"CONFLICT\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/register",
+            "description": "Reuses the sample account if the number is already registered. Login checks that the configured local password matches.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Assessment Customer\",\n  \"phone\": \"{{customerPhone}}\",\n  \"password\": \"{{customerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login as admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.environment.set(\"adminToken\", result.data.accessToken);",
+                  "    pm.environment.set(\"sessionRole\", \"admin\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Stores the role’s access token and makes this login the current refresh-cookie session.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{adminPhone}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login as merchant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.environment.set(\"merchantToken\", result.data.accessToken);",
+                  "    pm.environment.set(\"sessionRole\", \"merchant\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Stores the role’s access token and makes this login the current refresh-cookie session.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{merchantPhone}}\",\n  \"password\": \"{{merchantPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Login as customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.environment.set(\"customerToken\", result.data.accessToken);",
+                  "    pm.environment.set(\"sessionRole\", \"customer\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login",
+            "description": "Stores the role’s access token and makes this login the current refresh-cookie session.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{customerPhone}}\",\n  \"password\": \"{{customerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Refresh latest login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    const role = pm.environment.get(\"sessionRole\");",
+                  "    if (role) pm.environment.set(role + \"Token\", result.data.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/refresh",
+            "description": "Uses the refresh cookie from the most recent login. Keep Postman’s cookie jar enabled."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Admin eGift management",
+      "item": [
+        {
+          "name": "Create eGift",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expiry = pm.environment.get(\"expiryDate\");",
+                  "const today = new Date().toISOString().slice(0, 10);",
+                  "if (!expiry || expiry < today) {",
+                  "    const date = new Date();",
+                  "    date.setUTCDate(date.getUTCDate() + 30);",
+                  "    pm.variables.set(\"expiryDate\", date.toISOString().slice(0, 10));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.environment.set(\"egiftId\", result.data.publicId);",
+                  "    pm.environment.set(\"egiftVersion\", result.data.version);",
+                  "    pm.environment.set(\"expiryDate\", result.data.expiryDate);",
+                  "    [\"selfCheckoutKey\", \"giftCheckoutKey\", \"batchKey\", \"selfOrderId\", \"giftOrderId\", \"ticketId\", \"promoCode\", \"batchId\"].forEach(key => pm.environment.unset(key));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/egifts",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Assessment eGift\",\n  \"description\": \"Sample cashback gift\",\n  \"amount\": 10,\n  \"sellingPrice\": 8,\n  \"otherDiscountPercent\": 2,\n  \"quantity\": 1010,\n  \"expiryDate\": \"{{expiryDate}}\",\n  \"selfMaxBuyLimit\": 3,\n  \"giftMaxBuyLimit\": 3,\n  \"giftPerRecipientLimit\": 3,\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update eGift",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.environment.set(\"egiftVersion\", result.data.version);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/egifts/{{egiftId}}",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated assessment eGift\",\n  \"description\": \"Sample cashback gift\",\n  \"amount\": 10,\n  \"sellingPrice\": 8,\n  \"otherDiscountPercent\": 2,\n  \"quantity\": 1010,\n  \"expiryDate\": \"{{expiryDate}}\",\n  \"selfMaxBuyLimit\": 3,\n  \"giftMaxBuyLimit\": 3,\n  \"giftPerRecipientLimit\": 3,\n  \"status\": \"ACTIVE\",\n  \"version\": \"{{egiftVersion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Catalog and checkout",
+      "item": [
+        {
+          "name": "List eGifts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/egifts?skip=0&take=50",
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Get eGift",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/egifts/{{egiftId}}",
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "List payment methods",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/payment-methods",
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Quote with KBZPay",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/egifts/{{egiftId}}/quote?method=KBZPAY&quantity=1",
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Checkout SELF",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"selfCheckoutKey\")) {",
+                  "    pm.environment.set(\"selfCheckoutKey\", pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.environment.set(\"selfOrderId\", result.data.publicId);",
+                  "    pm.test(\"Order buy type\", () => pm.expect(result.data.buyType).to.eql(\"SELF\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orders/checkout",
+            "description": "Run Simulate SELF payment afterward. Clear this checkout's key to start another order for this eGift.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"egiftPublicId\": \"{{egiftId}}\",\n  \"paymentMethodCode\": \"KBZPAY\",\n  \"buyType\": \"SELF\",\n  \"quantity\": 1,\n  \"idempotencyKey\": \"{{selfCheckoutKey}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Simulate SELF payment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.test(\"Matching order was paid\", () => { pm.expect(result.data.publicId).to.eql(pm.environment.get(\"selfOrderId\")); pm.expect(result.data.status).to.eql(\"PAID\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orders/{{selfOrderId}}/pay",
+            "description": "Finalizes the matching SELF checkout. Requires Assessment:SimulatePayments=true in Development."
+          },
+          "response": []
+        },
+        {
+          "name": "Checkout GIFT",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"giftCheckoutKey\")) {",
+                  "    pm.environment.set(\"giftCheckoutKey\", pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.environment.set(\"giftOrderId\", result.data.publicId);",
+                  "    pm.test(\"Order buy type\", () => pm.expect(result.data.buyType).to.eql(\"GIFT\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orders/checkout",
+            "description": "Run Simulate GIFT payment afterward. Clear this checkout's key to start another order for this eGift.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"egiftPublicId\": \"{{egiftId}}\",\n  \"paymentMethodCode\": \"KBZPAY\",\n  \"buyType\": \"GIFT\",\n  \"quantity\": 1,\n  \"idempotencyKey\": \"{{giftCheckoutKey}}\",\n  \"recipientName\": \"Assessment Recipient\",\n  \"recipientPhone\": \"{{recipientPhone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Simulate GIFT payment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.test(\"Matching order was paid\", () => { pm.expect(result.data.publicId).to.eql(pm.environment.get(\"giftOrderId\")); pm.expect(result.data.status).to.eql(\"PAID\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orders/{{giftOrderId}}/pay",
+            "description": "Finalizes the matching GIFT checkout. Requires Assessment:SimulatePayments=true in Development."
+          },
+          "response": []
+        },
+        {
+          "name": "Purchase history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.test(\"Both paid orders are in history\", () => { const ids = result.data.map(order => order.publicId); pm.expect(ids).to.include(pm.environment.get(\"selfOrderId\")); pm.expect(ids).to.include(pm.environment.get(\"giftOrderId\")); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/orders/history?skip=0&take=50",
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Ticket issuance and QR",
+      "item": [
+        {
+          "name": "Issue 1,000 tickets",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"batchKey\")) {",
+                  "    pm.environment.set(\"batchKey\", pm.variables.replaceIn(\"{{$guid}}\"));",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.environment.set(\"batchId\", result.data.publicId);",
+                  "    pm.test(\"Batch completed with 1,000 tickets\", () => { pm.expect(result.data.status).to.eql(\"COMPLETED\"); pm.expect(result.data.total).to.eql(1000); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/ticket-batches",
+            "description": "Requires 1,000 units available. Resend unchanged to replay the batch.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"egiftPublicId\": \"{{egiftId}}\",\n  \"idempotencyKey\": \"{{batchKey}}\",\n  \"recipients\": [\n    {\n      \"phone\": \"{{customerPhone}}\",\n      \"quantity\": 1000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List unused tickets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    if (result.data.length) pm.environment.set(\"ticketId\", result.data[0].publicId);",
+                  "    pm.test(\"At least one unused ticket\", () => pm.expect(result.data).to.be.an(\"array\").and.not.be.empty);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/tickets?status=unused&skip=0&take=50",
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Get ticket and promo code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.environment.set(\"promoCode\", result.data.promoCode);",
+                  "    pm.test(\"Promo code has six digits and five letters\", () => pm.expect(result.data.promoCode).to.match(/^[0-9]{6}[A-Z]{5}$/));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/tickets/{{ticketId}}",
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Get ticket QR image",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"PNG response\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"image/png\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "image/png"
+              }
+            ],
+            "url": "{{baseUrl}}/api/tickets/{{ticketId}}/qr",
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Merchant redemption",
+      "item": [
+        {
+          "name": "Verify promo code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.test(\"Matching ticket is active\", () => { pm.expect(result.data.publicId).to.eql(pm.environment.get(\"ticketId\")); pm.expect(result.data.status).to.eql(\"ACTIVE\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{merchantToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/merchant/promo-codes/verify",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"promoCode\": \"{{promoCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Redeem promo code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.test(\"Matching ticket was redeemed\", () => { pm.expect(result.data.publicId).to.eql(pm.environment.get(\"ticketId\")); pm.expect(result.data.status).to.eql(\"USED\"); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{merchantToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/merchant/promo-codes/redeem",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"promoCode\": \"{{promoCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List used tickets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.test(\"Used tickets are returned\", () => { pm.expect(result.data).to.be.an(\"array\").and.not.be.empty; pm.expect(result.data.every(ticket => ticket.status === \"USED\")).to.be.true; });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/tickets?status=used&skip=0&take=50",
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Deactivation and logout",
+      "item": [
+        {
+          "name": "Deactivate eGift",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    pm.environment.set(\"egiftVersion\", result.data.version);",
+                  "    pm.test(\"eGift is inactive\", () => pm.expect(result.data.status).to.eql(\"INACTIVE\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/egifts/{{egiftId}}",
+            "description": "Run after completing checkout and batch issuance with this eGift.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Assessment eGift\",\n  \"description\": \"Sample cashback gift\",\n  \"amount\": 10,\n  \"sellingPrice\": 8,\n  \"otherDiscountPercent\": 2,\n  \"quantity\": 1010,\n  \"expiryDate\": \"{{expiryDate}}\",\n  \"selfMaxBuyLimit\": 3,\n  \"giftMaxBuyLimit\": 3,\n  \"giftPerRecipientLimit\": 3,\n  \"status\": \"INACTIVE\",\n  \"version\": \"{{egiftVersion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Log out latest login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const result = pm.response.json();",
+                  "    pm.test(\"Success response\", () => pm.expect(result.success).to.eql(true));",
+                  "    const role = pm.environment.get(\"sessionRole\");",
+                  "    if (role) pm.environment.unset(role + \"Token\");",
+                  "    pm.environment.unset(\"sessionRole\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/logout",
+            "description": "Revokes the refresh cookie and clears the corresponding saved access token from this environment."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

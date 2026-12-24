@@ -2,12 +2,12 @@ using EGift.Api.Data;
 using EGift.Api.Models;
 using EGift.Api.Models.Enums;
 using EGift.Api.Validation;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using MySql.Data.MySqlClient;
 
 namespace EGift.Api.Services;
 
-public sealed class AccountSeeder(AppDbContext db, IConfiguration configuration, ILogger<AccountSeeder> logger)
+public sealed class AccountSeeder(AppDbContext db, IConfiguration configuration, IPasswordHasher<User> hasher, ILogger<AccountSeeder> logger)
 {
     public async Task SeedAsync(CancellationToken ct = default)
     {
@@ -47,14 +47,14 @@ public sealed class AccountSeeder(AppDbContext db, IConfiguration configuration,
                     continue;
                 }
                 var user = new User { Name = name, Phone = phone, Role = account.Role };
-                user.PasswordHash = AuthService.Hasher.HashPassword(user, password);
+                user.PasswordHash = hasher.HashPassword(user, password);
                 db.Users.Add(user);
                 try { await db.SaveChangesAsync(ct); }
-                catch (DbUpdateException ex) when (ex.InnerException is MySqlException { Number: 1062 })
+                catch (DbUpdateException ex) when (ex.IsDuplicatePhone())
                 {
                     // A regular registration may have claimed this phone while seeding.
                     db.Entry(user).State = EntityState.Detached;
-                    logger.LogWarning("Skipping {Role} seed account because a unique account value is already in use.", account.Role);
+                    logger.LogWarning("Skipping {Role} seed account because its phone belongs to another user.", account.Role);
                 }
             }
         }

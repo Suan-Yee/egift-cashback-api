@@ -17,4 +17,8 @@
     <PackageReference Include="QRCoder" Version="1.10.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="egift_schema.sql" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -1,13 +1,15 @@
 using EGift.Api.Data;
+using EGift.Api.Documentation;
 using EGift.Api.Responses;
 using EGift.Api.Security;
 using EGift.Api.Services;
 using EGift.Api.Services.Interfaces;
+using EGift.Api.Models;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using MySql.Data.MySqlClient;
-using System.Security.Claims;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,9 +19,28 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
     options.SuppressMapClientErrors = true;
     options.InvalidModelStateResponseFactory = ApiErrors.Validation;
 });
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(ApiOpenApi.Configure);
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+
+// For local Docker development, reuse Compose's password when no connection string was configured.
+if (builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Default")))
+{
+    var passwordFile = new[]
+    {
+        Path.Combine(builder.Environment.ContentRootPath, ".egift-docker", "mysql-app-password"),
+        Path.Combine(builder.Environment.ContentRootPath, "..", ".egift-docker", "mysql-app-password")
+    }.FirstOrDefault(File.Exists);
+    if (passwordFile is not null)
+    {
+        var dockerConnection = new MySqlConnectionStringBuilder
+        {
+            Server = "127.0.0.1", Port = 3308, Database = "egift_dev", UserID = "egift_app",
+            Password = File.ReadAllText(passwordFile).Trim()
+        };
+        builder.Configuration["ConnectionStrings:Default"] = dockerConnection.ConnectionString;
+    }
+}
 
 var connectionString = builder.Configuration.GetConnectionString("Default") ?? throw new InvalidOperationException("ConnectionStrings:Default is required.");
 var issuer = builder.Configuration["Jwt:Issuer"] ?? throw new InvalidOperationException("Jwt:Issuer is required.");
@@ -31,12 +52,17 @@ if (keyBytes.Length < 32) throw new InvalidOperationException("Jwt:SigningKey mu
 var mysql = new MySqlConnectionStringBuilder(connectionString) { OldGuids = true };
 builder.Services.AddDbContext<AppDbContext>(options => options.UseMySQL(mysql.ConnectionString));
 builder.Services.AddScoped<JwtTokenService>();
+builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
+builder.Services.AddSingleton(new PaymentSimulation(builder.Environment.IsDevelopment() &&
+    builder.Configuration.GetValue<bool>("Assessment:SimulatePayments")));
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<AccountSeeder>();
+builder.Services.AddScoped<DatabaseInitializer>();
 builder.Services.AddScoped<IEgiftService, EgiftService>();
 builder.Services.AddScoped<IPaymentMethodService, PaymentMethodService>();
 builder.Services.AddScoped<IQuoteService, QuoteService>();
 builder.Services.AddScoped<ITicketBatchService, TicketBatchService>();
+builder.Services.AddScoped<TicketIssuer>();
 builder.Services.AddScoped<ITicketService, TicketService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<IMerchantPromoService, MerchantPromoService>();
@@ -59,7 +85,7 @@ builder.Services.AddRateLimiter(options =>
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("merchant-promo", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.User.FindFirstValue("sub") ?? "unknown",
+        context.User.SubjectId() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
@@ -82,7 +108,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 var app = builder.Build();
 
 await using (var scope = app.Services.CreateAsyncScope())
+{
+    await scope.ServiceProvider.GetRequiredService<DatabaseInitializer>().InitializeAsync(app.Environment.IsDevelopment());
     await scope.ServiceProvider.GetRequiredService<AccountSeeder>().SeedAsync();
+}
 
 app.UseExceptionHandler();
 

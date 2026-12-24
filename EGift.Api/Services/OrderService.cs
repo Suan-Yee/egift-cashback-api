@@ -1,5 +1,4 @@
 using System.Data;
-using System.Security.Cryptography;
 using EGift.Api.Contracts;
 using EGift.Api.Data;
 using EGift.Api.Models;
@@ -7,11 +6,10 @@ using EGift.Api.Models.Enums;
 using EGift.Api.Security;
 using EGift.Api.Services.Interfaces;
 using Microsoft.EntityFrameworkCore;
-using MySql.Data.MySqlClient;
 
 namespace EGift.Api.Services;
 
-public sealed class OrderService(AppDbContext db, PromoCodeProtector protector) : IOrderService
+public sealed class OrderService(AppDbContext db, TicketIssuer ticketIssuer, PaymentSimulation simulation) : IOrderService
 {
     public async Task<ServiceResult<OrderResponse>> Checkout(CheckoutRequest request, string? subject, CancellationToken ct)
     {
@@ -77,7 +75,7 @@ public sealed class OrderService(AppDbContext db, PromoCodeProtector protector) 
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is MySqlException { Number: 1062 })
+        catch (DbUpdateException ex) when (ex.IsDuplicateKey("uq_orders_user_idem"))
         {
             var existing = await FindCheckout(buyer.Id, request.IdempotencyKey, ct);
             if (existing is null) throw;
@@ -89,6 +87,9 @@ public sealed class OrderService(AppDbContext db, PromoCodeProtector protector) 
 
     public async Task<ServiceResult<OrderResponse>> Pay(string publicId, string? subject, CancellationToken ct)
     {
+        if (!simulation.Enabled)
+            return ServiceResult<OrderResponse>.Fail(ServiceError.Conflict, "Payment simulation is disabled.");
+
         var buyerId = await GetBuyerId(subject, ct);
         if (buyerId is null) return ServiceResult<OrderResponse>.Fail(ServiceError.Unauthenticated);
 
@@ -108,12 +109,8 @@ public sealed class OrderService(AppDbContext db, PromoCodeProtector protector) 
         if (order.ExpiryDate < today)
             return ServiceResult<OrderResponse>.Fail(ServiceError.Conflict, "The order has expired.");
 
-        var stockUpdated = await db.Egifts
-            .Where(x => x.Id == order.EgiftId && x.Status == EgiftStatus.Active && x.ExpiryDate >= today
-                && x.Quantity - x.Sold >= order.Quantity)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.Sold, x => x.Sold + order.Quantity)
-                .SetProperty(x => x.UpdatedAt, now), ct);
+        var stockUpdated = await db.Egifts.Where(x => x.Id == order.EgiftId)
+            .TakeStock(order.Quantity, now, ct);
 
         // A concurrent payment can finish while this request waits on the stock row.
         var current = await ownedOrder.SingleAsync(ct);
@@ -135,26 +132,17 @@ public sealed class OrderService(AppDbContext db, PromoCodeProtector protector) 
 
         foreach (var code in PromoCodeGenerator.GenerateUnique(order.Quantity))
         {
-            db.Tickets.Add(new Ticket
-            {
-                EgiftId = order.EgiftId,
-                OrderId = order.Id,
-                OwnerPhone = order.RecipientPhone,
-                CardNo = Convert.ToHexString(RandomNumberGenerator.GetBytes(8)),
-                PromoLookup = protector.Lookup(code),
-                PromoEnc = protector.Encrypt(code),
-                FaceValue = order.FaceValue,
-                ExpiryDate = order.ExpiryDate,
-                Status = TicketStatus.Active,
-                CreatedAt = now
-            });
+            var ticket = ticketIssuer.Create(order.EgiftId, order.RecipientPhone, order.FaceValue,
+                order.ExpiryDate, now, code);
+            ticket.OrderId = order.Id;
+            db.Tickets.Add(ticket);
         }
 
         try
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is MySqlException { Number: 1062 })
+        catch (DbUpdateException ex) when (ex.IsTicketCollision())
         {
             return ServiceResult<OrderResponse>.Fail(ServiceError.Conflict, "Ticket issuance could not complete. Retry payment.");
         }

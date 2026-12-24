@@ -1,5 +1,5 @@
-using System.Security.Claims;
 using EGift.Api.Contracts;
+using EGift.Api.Security;
 using EGift.Api.Services;
 using EGift.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -42,7 +42,7 @@ public sealed class EgiftsController(IEgiftService service) : ApiControllerBase
     [ApiErrors(StatusCodes.Status400BadRequest, StatusCodes.Status401Unauthorized, StatusCodes.Status403Forbidden, StatusCodes.Status415UnsupportedMediaType)]
     public async Task<ActionResult<ApiResponse<AdminEgiftResponse>>> Create(CreateEgiftRequest request, CancellationToken ct)
     {
-        var subject = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        var subject = User.SubjectId();
         var result = await service.Create(request, subject, ct);
         if (!result.Succeeded) return Failure(result.Failure);
 

@@ -1,5 +1,5 @@
-using System.Security.Claims;
 using EGift.Api.Contracts;
+using EGift.Api.Security;
 using EGift.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,7 +15,7 @@ public sealed class TicketBatchesController(ITicketBatchService service) : ApiCo
     [ApiErrors(StatusCodes.Status400BadRequest, StatusCodes.Status401Unauthorized, StatusCodes.Status403Forbidden, StatusCodes.Status404NotFound, StatusCodes.Status409Conflict, StatusCodes.Status415UnsupportedMediaType)]
     public async Task<ActionResult<ApiResponse<TicketBatchResponse>>> Create(CreateTicketBatchRequest request, CancellationToken ct)
     {
-        var subject = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        var subject = User.SubjectId();
         return Respond(await service.Create(request, subject, ct), "Ticket batch ready.");
     }
 }

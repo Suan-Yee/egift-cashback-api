@@ -6,6 +6,7 @@
 POST {{baseUrl}}/api/auth/refresh
 Accept: application/json
 
+### OpenAPI
 GET {{baseUrl}}/openapi/v1.json
 Accept: application/json
 

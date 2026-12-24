@@ -1,4 +1,5 @@
 using EGift.Api.Contracts;
+using EGift.Api.Data;
 using EGift.Api.Models;
 
 namespace EGift.Api.Services;
@@ -11,7 +12,7 @@ internal static class EgiftPricing
         if (percent < 0 || percent > 100 || gift.SellingPrice < 0)
             return ServiceResult<QuoteResponse>.Fail(ServiceError.InvalidConfiguration, "Invalid price configuration.");
         var subtotal = gift.SellingPrice * quantity;
-        if (subtotal > 99999999999999999.99m)
+        if (subtotal > MoneyColumn.Maximum)
             return ServiceResult<QuoteResponse>.Fail(ServiceError.InvalidInput, "Total is too large.");
         var unitDiscount = decimal.Round(gift.SellingPrice * percent / 100m, 2, MidpointRounding.AwayFromZero);
         var discount = unitDiscount * quantity;

@@ -9,6 +9,12 @@
 .idea/
 *.suo
 *.user
+*.mwb.bak
+/PROJECT_GUIDE.local.md
+
+# Local API run reports
+/api-reports/
+/.local-api-reports/
 
 # Local credentials and database exports
 /.egift-docker/

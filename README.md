@@ -1,5 +1,16 @@
 # EGift API
 
+An ASP.NET Core coding assessment for eGift management, SELF and GIFT checkout, bulk ticket issuance, and merchant redemption. See the [project components overview](docs/project-components.md) for the architecture and business workflows.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `EGift.Api/` | ASP.NET Core API, EF Core mappings, and MySQL schema and upgrade scripts |
+| `DB/` | [Workbench model](DB/egift.mwb), [ERD](DB/egift.png), and [assessment database backup](DB/egift-assessment.sql) |
+| `postman/` | Runnable collection and local environment template |
+| `docs/` | Project components overview and OpenAPI JSON export |
+
 ## Run the current API locally
 
 Use the .NET 11 SDK and MySQL 8. The project currently uses the MySQL EF Core 11 preview provider.
@@ -37,7 +48,7 @@ In MySQL Workbench, use hostname `127.0.0.1`, port `3308`, username `egift_app`,
 Get-Content -Raw .egift-docker/mysql-app-password | Set-Clipboard
 ```
 
-Set the API connection string in local .NET User Secrets.
+In Development, the API automatically uses `127.0.0.1:3308`, `egift_dev`, `egift_app`, and the local Compose password file when `ConnectionStrings:Default` is unset. An explicitly configured connection string takes precedence. To use another MySQL server, set it in local .NET User Secrets.
 
 ```powershell
 $password = Get-Content -Raw .egift-docker/mysql-app-password
@@ -46,6 +57,8 @@ $connection = "Server=127.0.0.1;Port=3308;Database=egift_dev;User ID=egift_app;P
     dotnet user-secrets set --project EGift.Api
 Remove-Variable password, connection
 ```
+
+In Development the API creates a missing database and initializes an empty one from `egift_schema.sql`. For existing databases, startup checks the mapped columns, required indexes and constraints, and payment-method seeds. Apply any pending upgrades with the schema-owner account, including [SimplifyTicketBatches.sql](EGift.Api/Sql/SimplifyTicketBatches.sql) if `ticket_batches` still has the original `recipients_json` column.
 
 On a fresh API setup, generate token and promo keys once. When restoring a database with issued tickets, use its existing promo keys to preserve access to those codes.
 
@@ -59,16 +72,46 @@ On a fresh API setup, generate token and promo keys once. When restoring a datab
 } | ConvertTo-Json -Compress | dotnet user-secrets set --project EGift.Api
 ```
 
-Start the API on the host after the database is running:
+### Seed the demo accounts
+
+Set the admin and merchant details before starting the API. The phone numbers below match the Postman environment. Enter local passwords when prompted and use the same values in Postman.
+
+```powershell
+@{
+    'Seed:Admin:Name' = 'Assessment Admin'
+    'Seed:Admin:Phone' = '+959421234567'
+    'Seed:Admin:Password' = (Read-Host 'Admin demo password' -MaskInput)
+    'Seed:Merchant:Name' = 'Assessment Merchant'
+    'Seed:Merchant:Phone' = '+959421234568'
+    'Seed:Merchant:Password' = (Read-Host 'Merchant demo password' -MaskInput)
+} | ConvertTo-Json -Compress | dotnet user-secrets set --project EGift.Api
+```
+
+Startup creates a demo account for each role that has no account yet. If the database already has an admin or merchant, use the existing account and update its phone number and password in Postman to match. Demo passwords must be 8–128 characters.
+
+### Start the API
+
+Enable the assessment payment simulation and start the HTTPS profile:
 
 ```powershell
 dotnet dev-certs https --trust
+dotnet user-secrets set Assessment:SimulatePayments true --project EGift.Api
 dotnet run --project EGift.Api --launch-profile https
 ```
 
-The [OpenAPI document](https://localhost:8080/openapi/v1.json) is available in development.
+The [live OpenAPI document](https://localhost:8080/openapi/v1.json) is available in Development. A generated [OpenAPI JSON export](docs/openapi.json) is included for offline review or import. Use the access token from login as a Bearer token on protected routes. Refresh and logout use the secure refresh cookie over HTTPS.
 
-To move to another machine with your data, transfer a MySQL dump and the existing promo keys securely, then restore the dump into that machine's Docker database. The Compose file and schema can initialize a new database on their own.
+### Test with Postman
+
+1. Import the [Postman collection](postman/EGift.postman_collection.json) and [local environment](postman/EGift.Local.postman_environment.json), then select **EGift Local HTTPS**.
+2. Fill in `adminPassword`, `merchantPassword`, and `customerPassword` in the Postman environment. Use the configured passwords for admin and merchant and choose a local password for the sample customer. The collection creates the customer on the first run and reuses the account on later runs. Keep Postman's cookie jar enabled for refresh and logout.
+3. Select **Run collection** and keep the default request order. The collection exercises all 19 application endpoints and the development OpenAPI endpoint. It pays the SELF and GIFT orders separately, issues 1,000 tickets, and checks redemption before deactivating the eGift and logging out.
+
+Resend the same checkout or batch request to see an idempotent replay. Clear its matching key to start another order or batch for the same eGift. A new eGift created by the collection clears the saved keys automatically. The exported environment contains sample phone numbers and blank credentials.
+
+### Restore the assessment database
+
+[DB/egift-assessment.sql](DB/egift-assessment.sql) is a MySQL dump with the seven application tables and the `KBZPAY` and `OTHER` seed rows. Import it into an empty database in MySQL Workbench or with the `mysql` client. The Docker setup already initializes a fresh volume from the equivalent schema, so a standard Docker setup can proceed directly to Postman. Configure the local secrets and seed accounts above for either setup.
 
 ## Exercise the current endpoints
 
@@ -94,14 +137,10 @@ Log in after updating the role and send `data.accessToken` as an `Authorization:
 }
 ```
 
-Use `GET /api/tickets` to read the issued tickets under `data`. Call `GET /api/tickets/{publicId}` as the owner to retrieve the promo code. A successful `GET /api/tickets/{publicId}/qr` returns an `image/png` file.
+Use the signed-in recipient account to list tickets at `GET /api/tickets`, get a promo code at `GET /api/tickets/{publicId}`, and fetch its PNG at `GET /api/tickets/{publicId}/qr`. The recipient can register after issuance.
 
-## Assumptions
+## Assessment scope
 
-- Phone numbers must use a valid international country code and number format, such as +959421234567. Registration, login, gift checkout and batch issuance validate numbers using libphonenumber. There is no OTP ownership verification.
-- The payment method is chosen at checkout. Payment is simulated.
-
-## Future payment endpoint
-
-In one `ReadCommitted` transaction, update eGift stock atomically first. Then check buy limits by summing the quantity from `PAID` orders before marking the order `PAID` and creating its tickets. Commit only when every step succeeds.
+- For this coding assessment, the API intentionally omits phone ownership verification. Registration validates international phone format, and ticket access matches the signed-in account's phone to the ticket's recipient phone.
+- Checkout selects a payment method and applies its discount. `POST /api/orders/{publicId}/pay` demonstrates stock updates, purchase limits, and ticket issuance in a single transaction using simulated payment. The simulation requires explicit opt-in and runs only in Development.
 

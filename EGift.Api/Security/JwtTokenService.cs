@@ -7,6 +7,8 @@ namespace EGift.Api.Security;
 
 public sealed class JwtTokenService(IConfiguration configuration)
 {
+    internal const int AccessTokenLifetimeSeconds = 15 * 60;
+
     public string CreateAccessToken(User user)
     {
         var issuer = configuration["Jwt:Issuer"] ?? throw new InvalidOperationException("Jwt:Issuer is required.");
@@ -23,7 +25,7 @@ public sealed class JwtTokenService(IConfiguration configuration)
         ];
         var credentials = new SigningCredentials(new SymmetricSecurityKey(keyBytes), SecurityAlgorithms.HmacSha256);
         var now = DateTime.UtcNow;
-        var jwt = new JwtSecurityToken(issuer, audience, claims, now, now.AddMinutes(15), credentials);
+        var jwt = new JwtSecurityToken(issuer, audience, claims, now, now.AddSeconds(AccessTokenLifetimeSeconds), credentials);
         return new JwtSecurityTokenHandler().WriteToken(jwt);
     }
 }

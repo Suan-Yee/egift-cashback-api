@@ -1,5 +1,5 @@
-using System.Security.Claims;
 using EGift.Api.Contracts;
+using EGift.Api.Security;
 using EGift.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +10,7 @@ namespace EGift.Api.Controllers;
 [Route("api/tickets")]
 public sealed class TicketsController(ITicketService service) : ApiControllerBase
 {
-    private string? Subject => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+    private string? Subject => User.SubjectId();
 
     [HttpGet]
     [ProducesResponseType<ApiResponse<List<TicketResponse>>>(StatusCodes.Status200OK)]
