@@ -73,10 +73,15 @@ public sealed class EgiftService(AppDbContext db) : IEgiftService
         gift.Version++;
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return ServiceResult<AdminEgiftResponse>.Fail(ServiceError.Conflict, "The eGift has changed. Retrieve its latest version and retry."); }
+        catch (DbUpdateException ex) when (ex.InnerException is MySqlException { Number: 3819 } mysql &&
+            mysql.Message.Contains("ck_egifts_sold", StringComparison.Ordinal))
+        {
+            return ServiceResult<AdminEgiftResponse>.Fail(ServiceError.Conflict, "Quantity cannot be below sold stock. Retrieve the latest eGift and retry.");
+        }
         return ServiceResult<AdminEgiftResponse>.Success(ToResponse(gift));
     }
 
-    private static void Apply(Egift gift, EgiftFields request, EgiftStatus status)
+    private static void Apply(Egift gift, IEgiftFields request, EgiftStatus status)
     {
         gift.Title = request.Title.Trim();
         gift.Description = request.Description;
@@ -92,7 +97,7 @@ public sealed class EgiftService(AppDbContext db) : IEgiftService
         gift.UpdatedAt = DateTime.UtcNow;
     }
 
-    private static bool Valid(EgiftFields r, EgiftStatus status) =>
+    private static bool Valid(IEgiftFields r, EgiftStatus status) =>
     !string.IsNullOrWhiteSpace(r.Title) && r.Title.Length <= 150 &&
     (r.Description is null || r.Description.Length <= 16000) &&
     r.Amount > 0 && r.Amount <= 99999999999999999.99m && decimal.Round(r.Amount, 2) == r.Amount &&

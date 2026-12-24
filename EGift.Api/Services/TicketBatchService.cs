@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using EGift.Api.Services.Interfaces;
 using EGift.Api.Validation;
+using System.Data;
 
 namespace EGift.Api.Services;
 
@@ -30,14 +31,30 @@ public sealed class TicketBatchService(AppDbContext db, PromoCodeProtector prote
         var prior = await db.TicketBatches.AsNoTracking().SingleOrDefaultAsync(x => x.CreatedBy == adminId.Value && x.IdempotencyKey == request.IdempotencyKey, ct);
         if (prior is not null && !CryptographicOperations.FixedTimeEquals(prior.RequestHash, hash)) return ServiceResult<TicketBatchResponse>.Fail(ServiceError.Conflict, "This idempotency key was already used with a different batch request.");
         if (prior is not null) return ServiceResult<TicketBatchResponse>.Success(new TicketBatchResponse(prior.PublicId, EnumText.Format(prior.Status), prior.Total));
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var gift = await db.Egifts.SingleOrDefaultAsync(x => x.PublicId == request.EgiftPublicId, ct);
-        if (gift is null) return ServiceResult<TicketBatchResponse>.Fail(ServiceError.NotFound, "eGift not found.");
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var now = DateTime.UtcNow;
-        if (gift.Status != EgiftStatus.Active || gift.ExpiryDate < DateOnly.FromDateTime(now) || gift.Quantity - gift.Sold < total) return ServiceResult<TicketBatchResponse>.Fail(ServiceError.Conflict, "Gift unavailable or insufficient stock.");
-        gift.Sold += total;
-        gift.Version++;
-        gift.UpdatedAt = now;
+        var today = DateOnly.FromDateTime(now);
+        var stockUpdated = await db.Egifts
+            .Where(x => x.PublicId == request.EgiftPublicId && x.Status == EgiftStatus.Active &&
+                x.ExpiryDate >= today && x.Quantity - x.Sold >= total)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Sold, x => x.Sold + total)
+                .SetProperty(x => x.UpdatedAt, now), ct);
+
+        // Another request may have completed while the stock update waited for the row lock.
+        prior = await db.TicketBatches.AsNoTracking().SingleOrDefaultAsync(x => x.CreatedBy == adminId.Value && x.IdempotencyKey == request.IdempotencyKey, ct);
+        if (prior is not null)
+        {
+            if (!CryptographicOperations.FixedTimeEquals(prior.RequestHash, hash))
+                return ServiceResult<TicketBatchResponse>.Fail(ServiceError.Conflict, "This idempotency key was already used with a different batch request.");
+            return ServiceResult<TicketBatchResponse>.Success(new TicketBatchResponse(prior.PublicId, EnumText.Format(prior.Status), prior.Total));
+        }
+        if (stockUpdated == 0)
+        {
+            if (!await db.Egifts.AnyAsync(x => x.PublicId == request.EgiftPublicId, ct))
+                return ServiceResult<TicketBatchResponse>.Fail(ServiceError.NotFound, "eGift not found.");
+            return ServiceResult<TicketBatchResponse>.Fail(ServiceError.Conflict, "Gift unavailable or insufficient stock.");
+        }
+        var gift = await db.Egifts.AsNoTracking().SingleAsync(x => x.PublicId == request.EgiftPublicId, ct);
         var batch = new TicketBatch
         {
             EgiftId = gift.Id,

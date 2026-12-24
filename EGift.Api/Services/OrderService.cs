@@ -99,6 +99,8 @@ public sealed class OrderService(AppDbContext db, PromoCodeProtector protector) 
         if (order.Status == OrderStatus.Paid) return ServiceResult<OrderResponse>.Success(ToResponse(details));
         if (order.Quantity is < 1 or > 1000)
             return ServiceResult<OrderResponse>.Fail(ServiceError.Conflict, "Order quantity is outside the supported ticket range.");
+        if (order.Status == OrderStatus.Pending && order.CreatedAt < DateTime.UtcNow.AddMinutes(-30))
+            return ServiceResult<OrderResponse>.Fail(ServiceError.Conflict, "This checkout is older than 30 minutes. Check out again with a new idempotency key.");
 
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var now = CurrentUtcTimestamp();
@@ -108,10 +110,9 @@ public sealed class OrderService(AppDbContext db, PromoCodeProtector protector) 
 
         var stockUpdated = await db.Egifts
             .Where(x => x.Id == order.EgiftId && x.Status == EgiftStatus.Active && x.ExpiryDate >= today
-                && x.Version < int.MaxValue && x.Quantity - x.Sold >= order.Quantity)
+                && x.Quantity - x.Sold >= order.Quantity)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(x => x.Sold, x => x.Sold + order.Quantity)
-                .SetProperty(x => x.Version, x => x.Version + 1)
                 .SetProperty(x => x.UpdatedAt, now), ct);
 
         // A concurrent payment can finish while this request waits on the stock row.

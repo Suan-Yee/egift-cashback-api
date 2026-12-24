@@ -56,23 +56,24 @@ public sealed class AuthService(AppDbContext db, JwtTokenService jwt) : IAuthSer
         if (old is null) return ServiceResult<AuthTokens>.Fail(ServiceError.Unauthenticated, "The refresh session is invalid or expired. Sign in again.");
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
         var now = DateTime.UtcNow;
+        if (old.RevokedAt is not null)
+        {
+            await db.RefreshTokens.Where(t => t.UserId == old.UserId && t.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now));
+            await tx.CommitAsync();
+            return ServiceResult<AuthTokens>.Fail(ServiceError.Unauthenticated, "The refresh session is invalid or expired. Sign in again.");
+        }
         var claimed = await db.Set<RefreshToken>()
         .Where(t => t.Id == old.Id && t.RevokedAt == null && t.ExpiresAt > now)
         .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now));
         if (claimed != 1)
         {
-            await RevokeReplacements(old.Id, old.UserId, now);
-            await tx.CommitAsync();
             return ServiceResult<AuthTokens>.Fail(ServiceError.Unauthenticated, "The refresh session is invalid or expired. Sign in again.");
         }
         var user = await db.Set<User>().SingleOrDefaultAsync(u => u.Id == old.UserId);
         if (user is null) return ServiceResult<AuthTokens>.Fail(ServiceError.Unauthenticated, "The refresh session is invalid or expired. Sign in again.");
-        var startedAt = await FindSessionStart(old);
-        if (startedAt is null || startedAt.Value.AddDays(30) <= now)
-            return ServiceResult<AuthTokens>.Fail(ServiceError.Unauthenticated, "The refresh session is invalid or expired. Sign in again.");
         var nextRaw = RandomNumberGenerator.GetBytes(32);
-        var sessionExpires = startedAt.Value.AddDays(30);
-        var next = new RefreshToken { UserId = user.Id, TokenHash = SHA256.HashData(nextRaw), CreatedAt = now, ExpiresAt = now.AddDays(7) < sessionExpires ? now.AddDays(7) : sessionExpires };
+        var next = new RefreshToken { UserId = user.Id, TokenHash = SHA256.HashData(nextRaw), CreatedAt = now, ExpiresAt = old.ExpiresAt };
         db.Set<RefreshToken>().Add(next);
         await db.SaveChangesAsync();
         await db.Set<RefreshToken>().Where(t => t.Id == old.Id)
@@ -81,35 +82,4 @@ public sealed class AuthService(AppDbContext db, JwtTokenService jwt) : IAuthSer
         return ServiceResult<AuthTokens>.Success(new AuthTokens(jwt.CreateAccessToken(user), WebEncoders.Base64UrlEncode(nextRaw), 900, next.ExpiresAt));
     }
 
-    private async Task<DateTime?> FindSessionStart(RefreshToken token)
-    {
-        var visited = new HashSet<long> { token.Id };
-        var currentId = token.Id;
-        var createdAt = token.CreatedAt;
-        while (true)
-        {
-            var previous = await db.RefreshTokens.AsNoTracking()
-                .Where(t => t.UserId == token.UserId && t.ReplacedById == currentId)
-                .Select(t => new { t.Id, t.CreatedAt }).SingleOrDefaultAsync();
-            if (previous is null) return createdAt;
-            if (!visited.Add(previous.Id)) return null;
-            currentId = previous.Id;
-            createdAt = previous.CreatedAt;
-        }
-    }
-
-    private async Task RevokeReplacements(long tokenId, long userId, DateTime now)
-    {
-        var visited = new HashSet<long>();
-        long? currentId = tokenId;
-        while (currentId is { } id && visited.Add(id))
-        {
-            // Lock each link before reading it so concurrent rotation cannot escape revocation.
-            await db.RefreshTokens.Where(t => t.Id == id && t.UserId == userId)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, t => t.RevokedAt ?? now));
-            currentId = await db.RefreshTokens.AsNoTracking()
-                .Where(t => t.Id == id && t.UserId == userId)
-                .Select(t => t.ReplacedById).SingleOrDefaultAsync();
-        }
-    }
 }
